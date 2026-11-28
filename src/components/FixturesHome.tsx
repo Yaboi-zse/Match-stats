@@ -29,8 +29,18 @@ const DEFAULT_FAVORITES = [
 
 const STORAGE_KEY = "flashscore_favorite_leagues_v1";
 
-function getDayLabel(offset: number): { title: string; dateStr: string } {
-  const dt = new Date();
+function getDayLabel(
+  offset: number,
+  baseDate: Date | null
+): { title: string; dateStr: string } {
+  if (!baseDate) {
+    if (offset === -1) return { title: "Wczoraj", dateStr: "—" };
+    if (offset === 0) return { title: "Dzisiaj", dateStr: "—" };
+    if (offset === 1) return { title: "Jutro", dateStr: "—" };
+    return { title: `+${offset} dni`, dateStr: "—" };
+  }
+
+  const dt = new Date(baseDate);
   dt.setDate(dt.getDate() + offset);
 
   const dateStr = dt.toLocaleDateString("pl-PL", {
@@ -52,6 +62,11 @@ function getDayLabel(offset: number): { title: string; dateStr: string } {
 export default function FixturesHome() {
   const [dayOffset, setDayOffset] = useState<number>(0);
   const [fixtures, setFixtures] = useState<DailyFixture[]>([]);
+  const [today, setToday] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setToday(new Date());
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [favorites, setFavorites] = useState<string[]>(DEFAULT_FAVORITES);
   const [isLoading, setIsLoading] = useState(true);
@@ -190,8 +205,7 @@ export default function FixturesHome() {
         <div className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800/60">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
             {DAY_OFFSETS.map((offset) => {
-              const { title, dateStr } = getDayLabel(offset);
-              const isActive = dayOffset === offset;
+                const { title, dateStr } = getDayLabel(offset, today);              const isActive = dayOffset === offset;
               return (
                 <button
                   key={offset}

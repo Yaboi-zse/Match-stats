@@ -1,3 +1,6 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import StatsDashboard from "@/components/StatsDashboard";
 import type {
   CompetitionType,
@@ -5,8 +8,26 @@ import type {
   TeamData,
   UpcomingMatch,
 } from "@/data/mockStats";
-import type { Metadata } from "next";
-import { headers } from "next/headers";
+
+interface PageProps {
+  searchParams: Promise<Record<string, string | undefined>>;
+}
+
+export async function generateMetadata({
+  searchParams,
+}: PageProps): Promise<Metadata> {
+  const { homeName, awayName, comp } = await searchParams;
+
+  if (homeName && awayName) {
+    return {
+      title: `${homeName} vs ${awayName}${comp ? ` (${comp})` : ""} — Statystyki`,
+    };
+  }
+
+  return {
+    title: "Dashboard — Statystyki meczowe",
+  };
+}
 
 async function getBaseUrl() {
   const h = await headers();
@@ -14,6 +35,7 @@ async function getBaseUrl() {
   const protocol = host.startsWith("localhost") ? "http" : "https";
   return `${protocol}://${host}`;
 }
+
 async function fetchTeamData(
   slug: string,
   teamId: string
@@ -37,32 +59,20 @@ async function fetchTeamData(
   }
 }
 
-interface PageProps {
-  searchParams: Promise<Record<string, string | undefined>>;
-}
-interface PageProps {
-  searchParams: Promise<Record<string, string | undefined>>;
-}
-
-export async function generateMetadata({
-  searchParams,
-}: PageProps): Promise<Metadata> {
-  const { homeName, awayName, comp } = await searchParams;
-
-  if (homeName && awayName) {
-    return {
-      title: `${homeName} vs ${awayName}${comp ? ` (${comp})` : ""} — Statystyki`,
-    };
-  }
-
-  return {
-    title: "Dashboard — Statystyki meczowe",
-  };
-}
-export default async function DashboardPage({ searchParams }: PageProps) {
+async function DashboardContent({ searchParams }: PageProps) {
   const params = await searchParams;
-  const { homeId, homeSlug, homeName, awayId, awaySlug, awayName, comp, compType, date, time } =
-    params;
+  const {
+    homeId,
+    homeSlug,
+    homeName,
+    awayId,
+    awaySlug,
+    awayName,
+    comp,
+    compType,
+    date,
+    time,
+  } = params;
 
   if (homeId && homeSlug && awayId && awaySlug) {
     const [homeData, awayData] = await Promise.all([
@@ -109,7 +119,6 @@ export default async function DashboardPage({ searchParams }: PageProps) {
     );
   }
 
-  // Domyślny widok, gdy wejdziesz na /dashboard bez wybranego meczu
   const [arsenal, barca] = await Promise.all([
     fetchTeamData("arsenal", "hA1Zm19f"),
     fetchTeamData("barcelona", "SKbpVP5K"),
@@ -135,4 +144,18 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   ];
 
   return <StatsDashboard initialTeams={teams} />;
+}
+
+export default function DashboardPage({ searchParams }: PageProps) {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center text-sm">
+          Ładowanie statystyk meczowych...
+        </div>
+      }
+    >
+      <DashboardContent searchParams={searchParams} />
+    </Suspense>
+  );
 }

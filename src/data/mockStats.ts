@@ -81,7 +81,15 @@ export interface TeamData {
 
 export type StatKey = Exclude<
   keyof MatchStat,
-  "id" | "date" | "opponent" | "isHome" | "result" | "score" | "goals"
+  | "id"
+  | "date"
+  | "opponent"
+  | "isHome"
+  | "competition"
+  | "competitionType"
+  | "result"
+  | "score"
+  | "goals"
 >;
 
 export type StatCategoryKey =
