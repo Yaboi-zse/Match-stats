@@ -6,15 +6,22 @@ import type {
   UpcomingMatch,
 } from "@/data/mockStats";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 
-
+async function getBaseUrl() {
+  const h = await headers();
+  const host = h.get("host") || "localhost:3000";
+  const protocol = host.startsWith("localhost") ? "http" : "https";
+  return `${protocol}://${host}`;
+}
 async function fetchTeamData(
   slug: string,
   teamId: string
 ): Promise<{ matches: MatchStat[]; fixtures: UpcomingMatch[] }> {
   try {
+    const baseUrl = await getBaseUrl();
     const res = await fetch(
-      `http://localhost:3000/api/team-stats?slug=${encodeURIComponent(
+      `${baseUrl}/api/team-stats?slug=${encodeURIComponent(
         slug
       )}&teamId=${encodeURIComponent(teamId)}`,
       { cache: "no-store" }
