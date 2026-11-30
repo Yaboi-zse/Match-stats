@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { connection } from "next/server";
 import StatsDashboard from "@/components/StatsDashboard";
 import type {
   CompetitionType,
@@ -60,6 +61,7 @@ async function fetchTeamData(
 }
 
 async function DashboardContent({ searchParams }: PageProps) {
+  await connection();
   const params = await searchParams;
   const {
     homeId,

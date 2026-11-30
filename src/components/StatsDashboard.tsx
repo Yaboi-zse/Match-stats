@@ -10,6 +10,12 @@ import {
   Tooltip,
   CartesianGrid,
   ReferenceLine,
+  RadarChart,
+  Radar,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Legend,
 } from "recharts";
 import {
   Activity,
@@ -36,6 +42,8 @@ import TeamSearch from "@/components/TeamSearch";
 import LeagueTeamPicker from "@/components/LeagueTeamPicker";
 import type { TeamSearchResult } from "@/app/api/teams/search/route";
 import { useState, useMemo, useEffect } from "react";
+import LineupsAndPlayers from "@/components/LineupsAndPlayers";
+
 interface Props {
   initialTeams: TeamData[];
   initialComparedTeam?: TeamData | null;
@@ -136,6 +144,40 @@ function formatStat(value: number | null, unit?: string): string {
   return `${value}${unit ?? ""}`;
 }
 
+const RADAR_METRICS: { key: StatKey; label: string; refMax: number }[] = [
+  { key: "xg", label: "xG", refMax: 3 },
+  { key: "possession", label: "Posiadanie", refMax: 100 },
+  { key: "shots", label: "Strzały", refMax: 20 },
+  { key: "shotsOnTarget", label: "Celne", refMax: 10 },
+  { key: "bigChances", label: "Duże szanse", refMax: 5 },
+  { key: "corners", label: "Rożne", refMax: 10 },
+];
+
+function RadarTooltip({ active, payload }: any) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+
+  return (
+    <div className="bg-slate-950 border border-slate-700 rounded-xl p-3 shadow-xl text-xs space-y-1.5 min-w-[160px]">
+      <p className="font-semibold text-slate-200 border-b border-slate-800 pb-1">
+        {row.fullLabel}
+      </p>
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-blue-400 font-medium">{row.leftName}:</span>
+        <span className="font-bold text-slate-100">
+          {formatStat(row.leftRaw, row.unit)}
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-amber-400 font-medium">{row.rightName}:</span>
+        <span className="font-bold text-slate-100">
+          {formatStat(row.rightRaw, row.unit)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function StatsDashboard({
   initialTeams,
   initialComparedTeam = null,
@@ -216,7 +258,33 @@ useEffect(() => {
     () => (comparedTeam ? calculateAverages(comparedMatches) : null),
     [comparedTeam, comparedMatches]
   );
+const radarData = useMemo(() => {
+    if (!activeTeam || !comparedTeam || !comparedAverages) return [];
 
+    return RADAR_METRICS.filter(
+      (m) => averages[m.key] !== null || comparedAverages[m.key] !== null
+    ).map((m) => {
+      const leftRaw = averages[m.key];
+      const rightRaw = comparedAverages[m.key];
+      const leftVal = typeof leftRaw === "number" ? Math.max(0, leftRaw) : 0;
+      const rightVal = typeof rightRaw === "number" ? Math.max(0, rightRaw) : 0;
+
+      // Skala dopasowana do większej z wartości, żeby wykres zawsze był czytelny
+      const maxScale = Math.max(m.refMax, leftVal, rightVal);
+
+      return {
+        metric: m.label,
+        fullLabel: STAT_LABELS[m.key].label,
+        unit: STAT_LABELS[m.key].unit ?? "",
+        leftName: activeTeam.name,
+        rightName: comparedTeam.name,
+        leftRaw,
+        rightRaw,
+        leftNorm: maxScale > 0 ? Math.round((leftVal / maxScale) * 100) : 0,
+        rightNorm: maxScale > 0 ? Math.round((rightVal / maxScale) * 100) : 0,
+      };
+    });
+  }, [activeTeam, comparedTeam, averages, comparedAverages]);
   const categoryKeys = STAT_CATEGORIES[activeCategory].keys;
 
   const handleCategoryChange = (cat: StatCategoryKey) => {
@@ -593,6 +661,7 @@ useEffect(() => {
                         Mecz: {comparedFixture.date} {comparedFixture.time}
                       </span>
                     </>
+                    
                   )}
                 </p>
               </div>
@@ -609,65 +678,114 @@ useEffect(() => {
               </button>
             </div>
 
-            <div className="space-y-4">
-              {categoryKeys.map((key) => {
-                const left = averages[key];
-                const right = comparedAverages[key];
-                const unit = STAT_LABELS[key].unit ?? "";
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-center">
+              {/* Lewa kolumna: stare paski porównania */}
+              <div className="lg:col-span-3 space-y-4">
+                {categoryKeys.map((key) => {
+                  const left = averages[key];
+                  const right = comparedAverages[key];
+                  const unit = STAT_LABELS[key].unit ?? "";
 
-                const leftNum =
-                  typeof left === "number" ? Math.max(0, left) : 0;
-                const rightNum =
-                  typeof right === "number" ? Math.max(0, right) : 0;
-                const total = leftNum + rightNum;
-                const leftPct = total > 0 ? (leftNum / total) * 100 : 50;
-                const rightPct = total > 0 ? (rightNum / total) * 100 : 50;
+                  const leftNum =
+                    typeof left === "number" ? Math.max(0, left) : 0;
+                  const rightNum =
+                    typeof right === "number" ? Math.max(0, right) : 0;
+                  const total = leftNum + rightNum;
+                  const leftPct = total > 0 ? (leftNum / total) * 100 : 50;
+                  const rightPct = total > 0 ? (rightNum / total) * 100 : 50;
 
-                const leftWins =
-                  typeof left === "number" &&
-                  typeof right === "number" &&
-                  left > right;
-                const rightWins =
-                  typeof left === "number" &&
-                  typeof right === "number" &&
-                  right > left;
+                  const leftWins =
+                    typeof left === "number" &&
+                    typeof right === "number" &&
+                    left > right;
+                  const rightWins =
+                    typeof left === "number" &&
+                    typeof right === "number" &&
+                    right > left;
 
-                return (
-                  <div key={key} className="space-y-1.5">
-                    <div className="grid grid-cols-3 items-center text-sm">
-                      <span
-                        className={`font-bold ${
-                          leftWins ? "text-emerald-400" : "text-slate-200"
-                        }`}
-                      >
-                        {formatStat(left, unit)}
-                      </span>
-                      <span className="text-center text-xs text-slate-400">
-                        {STAT_LABELS[key].label}
-                      </span>
-                      <span
-                        className={`text-right font-bold ${
-                          rightWins ? "text-amber-400" : "text-slate-200"
-                        }`}
-                      >
-                        {formatStat(right, unit)}
-                      </span>
+                  return (
+                    <div key={key} className="space-y-1.5">
+                      <div className="grid grid-cols-3 items-center text-sm">
+                        <span
+                          className={`font-bold ${
+                            leftWins ? "text-emerald-400" : "text-slate-200"
+                          }`}
+                        >
+                          {formatStat(left, unit)}
+                        </span>
+                        <span className="text-center text-xs text-slate-400">
+                          {STAT_LABELS[key].label}
+                        </span>
+                        <span
+                          className={`text-right font-bold ${
+                            rightWins ? "text-amber-400" : "text-slate-200"
+                          }`}
+                        >
+                          {formatStat(right, unit)}
+                        </span>
+                      </div>
+
+                      <div className="flex h-2 rounded-full overflow-hidden bg-slate-800 gap-0.5">
+                        <div
+                          className="bg-blue-500 transition-all duration-300"
+                          style={{ width: `${leftPct}%` }}
+                        />
+                        <div
+                          className="bg-amber-500 transition-all duration-300"
+                          style={{ width: `${rightPct}%` }}
+                        />
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <div className="flex h-2 rounded-full overflow-hidden bg-slate-800 gap-0.5">
-                      <div
-                        className="bg-blue-500 transition-all duration-300"
-                        style={{ width: `${leftPct}%` }}
-                      />
-                      <div
-                        className="bg-amber-500 transition-all duration-300"
-                        style={{ width: `${rightPct}%` }}
-                      />
-                    </div>
+              {/* Prawa kolumna: wykres radarowy */}
+              {radarData.length >= 3 && (
+                <div className="lg:col-span-2 bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider text-center mb-2">
+                    Profil obu drużyn
+                  </p>
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <RadarChart data={radarData} outerRadius="72%">
+                        <PolarGrid stroke="#334155" />
+                        <PolarAngleAxis
+                          dataKey="metric"
+                          tick={{ fill: "#94a3b8", fontSize: 11 }}
+                        />
+                        <PolarRadiusAxis
+                          domain={[0, 100]}
+                          tick={false}
+                          axisLine={false}
+                        />
+                        <Radar
+                          name={activeTeam.name}
+                          dataKey="leftNorm"
+                          stroke="#3b82f6"
+                          fill="#3b82f6"
+                          fillOpacity={0.3}
+                          strokeWidth={2}
+                        />
+                        <Radar
+                          name={comparedTeam.name}
+                          dataKey="rightNorm"
+                          stroke="#f59e0b"
+                          fill="#f59e0b"
+                          fillOpacity={0.25}
+                          strokeWidth={2}
+                        />
+                        <Tooltip content={<RadarTooltip />} />
+                        <Legend
+                          wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }}
+                        />
+                      </RadarChart>
+                    </ResponsiveContainer>
                   </div>
-                );
-              })}
+                </div>
+              )}
             </div>
+            {/* ⬆️ KONIEC ZMIANY (zaraz pod tym jest </section> i )}) ⬆️ */}
           </section>
         )}
 
@@ -920,6 +1038,15 @@ useEffect(() => {
                 </table>
               </div>
             </section>
+              {activeTeam && (
+              <LineupsAndPlayers
+              teamName={activeTeam.name}
+              opponentName={comparedTeam?.name}
+              matchDate={comparedFixture?.date}
+              matches={activeTeam.matches}
+              opponentMatches={comparedTeam?.matches}
+            />
+            )}
           </>
         )}
       </div>
