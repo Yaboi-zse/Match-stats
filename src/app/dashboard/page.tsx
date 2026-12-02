@@ -64,6 +64,7 @@ async function DashboardContent({ searchParams }: PageProps) {
   await connection();
   const params = await searchParams;
   const {
+    matchId,
     homeId,
     homeSlug,
     homeName,
@@ -100,8 +101,18 @@ async function DashboardContent({ searchParams }: PageProps) {
       fixtures: awayData.fixtures,
     };
 
+    const matchedFixture =
+      homeData.fixtures.find(
+        (f) => f.opponentId === awayId && (!date || f.date === date)
+      ) ??
+      homeData.fixtures.find((f) => f.opponentId === awayId) ??
+      awayData.fixtures.find(
+        (f) => f.opponentId === homeId && (!date || f.date === date)
+      ) ??
+      awayData.fixtures.find((f) => f.opponentId === homeId);
+
     const initialFixture: UpcomingMatch = {
-      id: `${homeId}-${awayId}`,
+      id: matchId || matchedFixture?.id || `${homeId}-${awayId}`,
       date: date || "",
       time: time || "",
       opponent: awayTeam.name,

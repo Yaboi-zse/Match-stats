@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   PLAYER_STAT_CATEGORIES,
   type PlayerAverageProfile,
+  type PlayerMatchMeta,
   type PlayerPositionGroup,
 } from "@/data/playerStats";
 
@@ -38,6 +39,7 @@ interface MatchLineupData {
   matchId: string;
   providerId: number;
   players: LineupPlayerRaw[];
+  starterIds: Set<string>;
   playedIds: Set<string>;
   positions: Map<string, PlayerPositionGroup>;
 }
@@ -133,7 +135,7 @@ async function fetchMatchLineup(
 
     players.sort((a, b) => Number(b.isStarter) - Number(a.isStarter));
 
-    return { matchId, providerId, players, playedIds, positions };
+    return { matchId, providerId, players, starterIds, playedIds, positions };
   } catch {
     return null;
   }
@@ -207,13 +209,24 @@ async function runWithConcurrency<T>(
 export async function GET(request: NextRequest) {
   const matchIdsParam = request.nextUrl.searchParams.get("matchIds") || "";
   const sidesParam = request.nextUrl.searchParams.get("sides") || "";
+  const rosterMatchId =
+    request.nextUrl.searchParams.get("rosterMatchId")?.trim() || "";
+  const rosterSideParam =
+    request.nextUrl.searchParams.get("rosterSide")?.trim() || "home";
+  const rosterSide: "home" | "away" =
+    rosterSideParam === "away" ? "away" : "home";
 
   const matchIds = matchIdsParam.split(",").filter(Boolean).slice(-15);
   const sides = sidesParam.split(",").slice(-matchIds.length);
-    const matchStatsByPlayer = new Map<
-      string,
-      Record<string, Record<string, number>>
-    >();
+  const matchStatsByPlayer = new Map<
+    string,
+    Record<string, Record<string, number>>
+  >();
+  const matchMetaByPlayer = new Map<
+    string,
+    Record<string, PlayerMatchMeta>
+  >();
+
   if (matchIds.length === 0) {
     return NextResponse.json({ players: [] });
   }
@@ -231,7 +244,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ players: [] });
     }
 
-    const latestLineup = lineups[lineups.length - 1];
+    // Skład bazowy z najnowszego meczu drużyny (nawet jeśli filtr Dom/Wyjazd go wyklucza)
+    let latestLineup = lineups[lineups.length - 1];
+    if (rosterMatchId) {
+      const existingRoster = lineups.find((m) => m.matchId === rosterMatchId);
+      if (existingRoster) {
+        latestLineup = existingRoster;
+      } else {
+        const fetchedRoster = await fetchMatchLineup(rosterMatchId, rosterSide);
+        if (fetchedRoster) latestLineup = fetchedRoster;
+      }
+    }
 
     // Zbierz pozycje ze wszystkich pobranych meczów (nowszy mecz nadpisuje starszy)
     const knownPositions = new Map<string, PlayerPositionGroup>();
@@ -240,11 +263,15 @@ export async function GET(request: NextRequest) {
         knownPositions.set(pid, pos);
       }
     }
+    for (const [pid, pos] of latestLineup.positions.entries()) {
+      knownPositions.set(pid, pos);
+    }
 
     const jobs: {
       playerId: string;
       matchId: string;
       providerId: number;
+      isStarter: boolean;
     }[] = [];
 
     for (const player of latestLineup.players) {
@@ -254,6 +281,7 @@ export async function GET(request: NextRequest) {
             playerId: player.id,
             matchId: m.matchId,
             providerId: m.providerId,
+            isStarter: m.starterIds.has(player.id),
           });
         }
       }
@@ -274,9 +302,31 @@ export async function GET(request: NextRequest) {
     jobs.forEach((job, idx) => {
       const stats = statsResults[idx];
       if (!stats) return;
-        const playerMatchMap = matchStatsByPlayer.get(job.playerId) || {};
+
+      const playerMatchMap = matchStatsByPlayer.get(job.playerId) || {};
       playerMatchMap[job.matchId] = stats;
       matchStatsByPlayer.set(job.playerId, playerMatchMap);
+
+      const minutes =
+        typeof stats.MATCH_MINUTES_PLAYED === "number"
+          ? stats.MATCH_MINUTES_PLAYED
+          : null;
+      const hasRedCard = (stats.CARDS_RED ?? 0) > 0;
+      const wasSubbedOff =
+        job.isStarter &&
+        minutes !== null &&
+        minutes > 0 &&
+        minutes <= 84 &&
+        !hasRedCard;
+
+      const playerMetaMap = matchMetaByPlayer.get(job.playerId) || {};
+      playerMetaMap[job.matchId] = {
+        isStarter: job.isStarter,
+        minutes,
+        wasSubbedOff,
+      };
+      matchMetaByPlayer.set(job.playerId, playerMetaMap);
+
       matchesByPlayer.set(
         job.playerId,
         (matchesByPlayer.get(job.playerId) || 0) + 1
@@ -322,6 +372,7 @@ export async function GET(request: NextRequest) {
         matchesPlayed: matchesByPlayer.get(p.id) || 0,
         averages,
         matchStats: matchStatsByPlayer.get(p.id) || {},
+        matchMeta: matchMetaByPlayer.get(p.id) || {},
       };
     });
 

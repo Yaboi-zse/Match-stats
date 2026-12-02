@@ -164,6 +164,7 @@ export default function FixturesHome() {
 
   const buildDashboardUrl = (f: DailyFixture) => {
     const params = new URLSearchParams({
+      matchId: f.id,
       homeId: f.home.id,
       homeSlug: f.home.slug,
       homeName: f.home.name,

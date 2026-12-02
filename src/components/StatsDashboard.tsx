@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  MatchStat,
   TeamData,
   UpcomingMatch,
   StatKey,
@@ -139,6 +140,47 @@ function TrendTooltip({ active, payload, selectedStat }: any) {
   );
 }
 
+function isValidFlashscoreMatchId(id?: string | null): id is string {
+  return Boolean(id && !id.includes("-"));
+}
+
+interface GoalAverages {
+  scored: number | null;
+  conceded: number | null;
+  total: number | null;
+  count: number;
+}
+
+function parseMatchGoals(m: MatchStat): { scored: number; conceded: number } {
+  const parts = String(m.score || "")
+    .split(/[:\-]/)
+    .map((s) => parseInt(s.trim(), 10));
+  if (parts.length >= 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+    return { scored: parts[0], conceded: parts[1] };
+  }
+  return { scored: typeof m.goals === "number" ? m.goals : 0, conceded: 0 };
+}
+
+function calculateGoalAverages(matches: MatchStat[]): GoalAverages {
+  if (matches.length === 0) {
+    return { scored: null, conceded: null, total: null, count: 0 };
+  }
+  let scoredSum = 0;
+  let concededSum = 0;
+  for (const m of matches) {
+    const g = parseMatchGoals(m);
+    scoredSum += g.scored;
+    concededSum += g.conceded;
+  }
+  const n = matches.length;
+  return {
+    scored: Number((scoredSum / n).toFixed(2)),
+    conceded: Number((concededSum / n).toFixed(2)),
+    total: Number(((scoredSum + concededSum) / n).toFixed(2)),
+    count: n,
+  };
+}
+
 function formatStat(value: number | null, unit?: string): string {
   if (value === null || value === undefined) return "—";
   return `${value}${unit ?? ""}`;
@@ -201,6 +243,18 @@ export default function StatsDashboard({
   );
   const [matchLimit, setMatchLimit] = useState<5 | 10 | 15>(10);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
+  const [urlMatchId, setUrlMatchId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id =
+      params.get("matchId") ??
+      params.get("mid") ??
+      params.get("fixtureId") ??
+      undefined;
+    setUrlMatchId(id);
+  }, []);
+
   const [apiError, setApiError] = useState<string | null>(null);
 
   const [comparedTeam, setComparedTeam] = useState<TeamData | null>(
@@ -215,6 +269,54 @@ export default function StatsDashboard({
     () => teams.find((t) => t.id === selectedTeamId) ?? teams[0],
     [teams, selectedTeamId]
   );
+
+  const resolvedFixtureId = useMemo(() => {
+    const raw = comparedFixture as
+      | (UpcomingMatch & { eventId?: string; matchId?: string })
+      | null;
+
+    if (isValidFlashscoreMatchId(raw?.id)) return raw.id;
+    if (isValidFlashscoreMatchId(raw?.eventId)) return raw.eventId;
+    if (isValidFlashscoreMatchId(raw?.matchId)) return raw.matchId;
+
+    if (comparedTeam && activeTeam) {
+      const fromActive =
+        activeTeam.fixtures?.find(
+          (f) =>
+            (f.opponentId === comparedTeam.id ||
+              f.opponent === comparedTeam.name) &&
+            (!comparedFixture?.date || f.date === comparedFixture.date)
+        ) ??
+        activeTeam.fixtures?.find(
+          (f) =>
+            f.opponentId === comparedTeam.id ||
+            f.opponent === comparedTeam.name
+        );
+      if (isValidFlashscoreMatchId(fromActive?.id)) return fromActive.id;
+
+      const fromCompared =
+        comparedTeam.fixtures?.find(
+          (f) =>
+            (f.opponentId === activeTeam.id ||
+              f.opponent === activeTeam.name) &&
+            (!comparedFixture?.date || f.date === comparedFixture.date)
+        ) ??
+        comparedTeam.fixtures?.find(
+          (f) =>
+            f.opponentId === activeTeam.id || f.opponent === activeTeam.name
+        );
+      if (isValidFlashscoreMatchId(fromCompared?.id)) return fromCompared.id;
+    }
+
+    if (
+      (comparedFixture || comparedTeam) &&
+      isValidFlashscoreMatchId(urlMatchId)
+    ) {
+      return urlMatchId;
+    }
+
+    return undefined;
+  }, [comparedFixture, comparedTeam, activeTeam, urlMatchId]);
 useEffect(() => {
     if (activeTeam && comparedTeam) {
       const comp = comparedFixture?.competition
@@ -243,6 +345,11 @@ useEffect(() => {
     [analyzedMatches]
   );
 
+  const activeGoalAverages = useMemo(
+    () => calculateGoalAverages(analyzedMatches),
+    [analyzedMatches]
+  );
+
   const comparedMatches = useMemo(() => {
     if (!comparedTeam) return [];
     const filtered = comparedTeam.matches.filter((m) => {
@@ -258,6 +365,24 @@ useEffect(() => {
     () => (comparedTeam ? calculateAverages(comparedMatches) : null),
     [comparedTeam, comparedMatches]
   );
+
+  const comparedGoalAverages = useMemo(
+    () => (comparedTeam ? calculateGoalAverages(comparedMatches) : null),
+    [comparedTeam, comparedMatches]
+  );
+
+  const combinedMatchGoalsAvg = useMemo(() => {
+    if (
+      activeGoalAverages.total === null ||
+      !comparedGoalAverages ||
+      comparedGoalAverages.total === null
+    ) {
+      return null;
+    }
+    return Number(
+      ((activeGoalAverages.total + comparedGoalAverages.total) / 2).toFixed(2)
+    );
+  }, [activeGoalAverages, comparedGoalAverages]);
 const radarData = useMemo(() => {
     if (!activeTeam || !comparedTeam || !comparedAverages) return [];
 
@@ -678,6 +803,107 @@ const radarData = useMemo(() => {
               </button>
             </div>
 
+            {/* Średnia liczba goli (zależna od wybranej liczby spotkań i filtrów) */}
+            {comparedGoalAverages && (
+              <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    Średnia goli / mecz (ostatnie {matchLimit})
+                  </span>
+                  {combinedMatchGoalsAvg !== null && (
+                    <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      Śr. dla pary: {combinedMatchGoalsAvg} gola/mecz
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {(
+                    [
+                      {
+                        label: "Gole strzelone",
+                        left: activeGoalAverages.scored,
+                        right: comparedGoalAverages.scored,
+                        lowerIsBetter: false,
+                      },
+                      {
+                        label: "Gole stracone",
+                        left: activeGoalAverages.conceded,
+                        right: comparedGoalAverages.conceded,
+                        lowerIsBetter: true,
+                      },
+                      {
+                        label: "Łącznie w meczach",
+                        left: activeGoalAverages.total,
+                        right: comparedGoalAverages.total,
+                        lowerIsBetter: false,
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const leftNum =
+                      typeof row.left === "number" ? Math.max(0, row.left) : 0;
+                    const rightNum =
+                      typeof row.right === "number"
+                        ? Math.max(0, row.right)
+                        : 0;
+                    const sum = leftNum + rightNum;
+                    const leftPct = sum > 0 ? (leftNum / sum) * 100 : 50;
+                    const rightPct = sum > 0 ? (rightNum / sum) * 100 : 50;
+
+                    const leftBetter =
+                      typeof row.left === "number" &&
+                      typeof row.right === "number" &&
+                      (row.lowerIsBetter
+                        ? row.left < row.right
+                        : row.left > row.right);
+                    const rightBetter =
+                      typeof row.left === "number" &&
+                      typeof row.right === "number" &&
+                      (row.lowerIsBetter
+                        ? row.right < row.left
+                        : row.right > row.left);
+
+                    return (
+                      <div
+                        key={row.label}
+                        className="bg-slate-900/70 border border-slate-800/80 rounded-lg p-3 space-y-2"
+                      >
+                        <div className="grid grid-cols-3 items-center text-sm">
+                          <span
+                            className={`font-bold ${
+                              leftBetter ? "text-emerald-400" : "text-slate-200"
+                            }`}
+                          >
+                            {formatStat(row.left)}
+                          </span>
+                          <span className="text-center text-[11px] text-slate-400">
+                            {row.label}
+                          </span>
+                          <span
+                            className={`text-right font-bold ${
+                              rightBetter ? "text-amber-400" : "text-slate-200"
+                            }`}
+                          >
+                            {formatStat(row.right)}
+                          </span>
+                        </div>
+                        <div className="flex h-1.5 rounded-full overflow-hidden bg-slate-800 gap-0.5">
+                          <div
+                            className="bg-blue-500 transition-all duration-300"
+                            style={{ width: `${leftPct}%` }}
+                          />
+                          <div
+                            className="bg-amber-500 transition-all duration-300"
+                            style={{ width: `${rightPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-center">
               {/* Lewa kolumna: stare paski porównania */}
               <div className="lg:col-span-3 space-y-4">
@@ -1038,14 +1264,17 @@ const radarData = useMemo(() => {
                 </table>
               </div>
             </section>
-              {activeTeam && (
+            {activeTeam && (
               <LineupsAndPlayers
-              teamName={activeTeam.name}
-              opponentName={comparedTeam?.name}
-              matchDate={comparedFixture?.date}
-              matches={activeTeam.matches}
-              opponentMatches={comparedTeam?.matches}
-            />
+                teamName={activeTeam.name}
+                opponentName={comparedTeam?.name}
+                matchDate={comparedFixture?.date}
+                fixtureId={resolvedFixtureId}
+                venueFilter={venueFilter}
+                onVenueFilterChange={setVenueFilter}
+                matches={activeTeam.matches}
+                opponentMatches={comparedTeam?.matches}
+              />
             )}
           </>
         )}

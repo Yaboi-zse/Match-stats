@@ -103,6 +103,12 @@ export const PLAYER_STAT_CATEGORIES: Record<
 
 export type PlayerPositionGroup = "GK" | "DEF" | "MID" | "FWD";
 
+export interface PlayerMatchMeta {
+  isStarter: boolean;
+  minutes: number | null;
+  wasSubbedOff: boolean;
+}
+
 export interface PlayerAverageProfile {
   id: string;
   name: string;
@@ -113,4 +119,5 @@ export interface PlayerAverageProfile {
   matchesPlayed: number;
   averages: Record<string, number | null>;
   matchStats: Record<string, Record<string, number>>; // matchId -> { statKey: wartość }
+  matchMeta?: Record<string, PlayerMatchMeta>; // matchId -> meta występu (start, minuty, zmiana)
 }
